@@ -281,7 +281,13 @@ def shopee_pick(title, text, sub):
     return [{"name": n.get("productName", "")[:80], "link": link}] if link else []
 
 
+AFFILIATE_INLINE = os.environ.get("AFFILIATE_INLINE") == "1"  # mặc định TẮT: chỉ video/bài sản phẩm mới có link, không chèn vào tin tức
+
+
 def task_affiliate():
+    if not AFFILIATE_INLINE:
+        print("affiliate: đã tắt chèn link vào nội dung thường (chỉ video sản phẩm riêng mới có link)")
+        return
     cat = load_catalog()
     use_shopee = bool(SHOPEE_ID and SHOPEE_SECRET)
     if not cat and not use_shopee:
