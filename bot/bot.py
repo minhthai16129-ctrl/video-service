@@ -622,8 +622,28 @@ def task_ping_render():
     raise RuntimeError("PING: " + " || ".join(out))  # cố ý báo qua annotation để đọc được
 
 
+def task_probe_shopee():
+    """Thử lấy ảnh sản phẩm từ link tiếp thị (chỉ đọc). Báo kết quả qua thông báo lỗi để đọc được."""
+    import re as _re
+    cat = load_catalog()
+    out = []
+    ua = {"User-Agent": "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36", "Accept-Language": "vi-VN,vi;q=0.9"}
+    for c in cat[:3]:
+        link = c.get("link") or c.get("url") or ""
+        try:
+            r = requests.get(link, headers=ua, timeout=40, allow_redirects=True)
+            html = r.text
+            og = _re.findall(r'property="og:image"[^>]*content="([^"]+)"', html) or _re.findall(r'content="([^"]+)"[^>]*property="og:image"', html)
+            imgs = _re.findall(r'https://down-[a-z\-]+\.img\.susercontent\.com/file/[A-Za-z0-9_\-]+', html)
+            m = _re.search(r'/product/(\d+)/(\d+)|i\.(\d+)\.(\d+)', r.url)
+            out.append(f"{c['name'][:25]}: {r.status_code} {r.url[:90]} len={len(html)} og={og[:1]} imgs={len(set(imgs))} ids={m.groups() if m else None}")
+        except Exception as e:
+            out.append(f"{c['name'][:25]}: LỖI {str(e)[:100]}")
+    raise RuntimeError("PROBE: " + " || ".join(out))
+
+
 TASKS = {"check_videos": task_check_videos, "stats": task_stats, "affiliate": task_affiliate, "comments": task_comments, "report": task_report,
-         "draft_posts": task_draft_posts, "publish_posts": task_publish_posts, "fb_check": task_fb_check, "ping_render": task_ping_render}
+         "draft_posts": task_draft_posts, "publish_posts": task_publish_posts, "fb_check": task_fb_check, "ping_render": task_ping_render, "probe_shopee": task_probe_shopee}
 
 
 NEEDS = {"check_videos": ["SHEET_ID", "GOOGLE_SA_JSON"],
@@ -633,7 +653,7 @@ NEEDS = {"check_videos": ["SHEET_ID", "GOOGLE_SA_JSON"],
          "report": ["SHEET_ID", "GOOGLE_SA_JSON", "GEMINI_API_KEY"],
          "draft_posts": ["SHEET_ID", "GOOGLE_SA_JSON", "GEMINI_API_KEY"],
          "publish_posts": ["SHEET_ID", "GOOGLE_SA_JSON", "FB_PAGE_TOKEN"],
-         "fb_check": ["FB_PAGE_TOKEN"], "ping_render": []}
+         "fb_check": ["FB_PAGE_TOKEN"], "ping_render": [], "probe_shopee": ["SHEET_ID", "GOOGLE_SA_JSON"]}
 
 
 def gha_error(title, msg):
