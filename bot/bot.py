@@ -642,8 +642,26 @@ def task_probe_shopee():
     raise RuntimeError("PROBE: " + " || ".join(out))
 
 
+def task_probe_videos():
+    """Kiểm tra link video đang Chờ đăng: trạng thái HTTP + dung lượng (chỉ đọc)."""
+    out = []
+    for v in load_videos():
+        if v["status"] in ("Chờ đăng", "Chờ duyệt"):
+            try:
+                r = requests.get(v["link"], stream=True, timeout=40)
+                n = 0
+                for ch in r.iter_content(1 << 20):
+                    n += len(ch)
+                    if n > 60 << 20:
+                        break
+                out.append(f"row{v['row']} {v['status']} -> HTTP {r.status_code} {r.headers.get('content-type')} tai_duoc={n} body={r.text[:80] if r.status_code >= 400 else ''}")
+            except Exception as e:
+                out.append(f"row{v['row']} LOI {str(e)[:100]}")
+    raise RuntimeError("PROBEV: " + " || ".join(out))
+
+
 TASKS = {"check_videos": task_check_videos, "stats": task_stats, "affiliate": task_affiliate, "comments": task_comments, "report": task_report,
-         "draft_posts": task_draft_posts, "publish_posts": task_publish_posts, "fb_check": task_fb_check, "ping_render": task_ping_render, "probe_shopee": task_probe_shopee}
+         "draft_posts": task_draft_posts, "publish_posts": task_publish_posts, "fb_check": task_fb_check, "ping_render": task_ping_render, "probe_shopee": task_probe_shopee, "probe_videos": task_probe_videos}
 
 
 NEEDS = {"check_videos": ["SHEET_ID", "GOOGLE_SA_JSON"],
@@ -653,7 +671,7 @@ NEEDS = {"check_videos": ["SHEET_ID", "GOOGLE_SA_JSON"],
          "report": ["SHEET_ID", "GOOGLE_SA_JSON", "GEMINI_API_KEY"],
          "draft_posts": ["SHEET_ID", "GOOGLE_SA_JSON", "GEMINI_API_KEY"],
          "publish_posts": ["SHEET_ID", "GOOGLE_SA_JSON", "FB_PAGE_TOKEN"],
-         "fb_check": ["FB_PAGE_TOKEN"], "ping_render": [], "probe_shopee": ["SHEET_ID", "GOOGLE_SA_JSON"]}
+         "fb_check": ["FB_PAGE_TOKEN"], "ping_render": [], "probe_shopee": ["SHEET_ID", "GOOGLE_SA_JSON"], "probe_videos": ["SHEET_ID", "GOOGLE_SA_JSON"]}
 
 
 def gha_error(title, msg):
