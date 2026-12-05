@@ -646,7 +646,7 @@ def task_probe_videos():
     """Kiểm tra link video đang Chờ đăng: trạng thái HTTP + dung lượng (chỉ đọc)."""
     out = []
     for v in load_videos():
-        if v["status"] in ("Chờ đăng", "Chờ duyệt"):
+        if v["status"] == "Chờ đăng":
             try:
                 r = requests.get(v["link"], stream=True, timeout=40)
                 n = 0
