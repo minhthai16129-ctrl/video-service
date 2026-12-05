@@ -673,8 +673,32 @@ def task_probe_posts():
     raise RuntimeError("PROBEP: " + " || ".join(out))
 
 
+def task_refresh_images():
+    """Link ảnh Pixabay hết hạn sau ~24 giờ (báo 'URL invalid or expired' làm Make B lỗi).
+    Làm mới link cho bài viết chưa đăng nếu link cũ đã chết hoặc chưa có."""
+    n = 0
+    for p in load_posts():
+        if p["status"] not in ("Chờ duyệt", "Chờ đăng"):
+            continue
+        ok = False
+        if p["img"].startswith("http"):
+            try:
+                ok = requests.get(p["img"], stream=True, timeout=30).status_code == 200
+            except requests.RequestException:
+                ok = False
+        if ok:
+            continue
+        new = pixabay_photo(p["kw"]) or pixabay_photo("news")
+        if new:
+            sheet_put(f"'{POST_TAB}'!E{p['row']}", [[new]])
+            n += 1
+        else:
+            print(f"refresh_images: không lấy được ảnh mới cho dòng {p['row']}")
+    print(f"refresh_images: đã làm mới ảnh cho {n} bài")
+
+
 TASKS = {"check_videos": task_check_videos, "stats": task_stats, "affiliate": task_affiliate, "comments": task_comments, "report": task_report,
-         "draft_posts": task_draft_posts, "publish_posts": task_publish_posts, "fb_check": task_fb_check, "ping_render": task_ping_render, "probe_shopee": task_probe_shopee, "probe_videos": task_probe_videos, "probe_posts": task_probe_posts}
+         "draft_posts": task_draft_posts, "publish_posts": task_publish_posts, "fb_check": task_fb_check, "ping_render": task_ping_render, "probe_shopee": task_probe_shopee, "probe_videos": task_probe_videos, "probe_posts": task_probe_posts, "refresh_images": task_refresh_images}
 
 
 NEEDS = {"check_videos": ["SHEET_ID", "GOOGLE_SA_JSON"],
@@ -684,7 +708,7 @@ NEEDS = {"check_videos": ["SHEET_ID", "GOOGLE_SA_JSON"],
          "report": ["SHEET_ID", "GOOGLE_SA_JSON", "GEMINI_API_KEY"],
          "draft_posts": ["SHEET_ID", "GOOGLE_SA_JSON", "GEMINI_API_KEY"],
          "publish_posts": ["SHEET_ID", "GOOGLE_SA_JSON", "FB_PAGE_TOKEN"],
-         "fb_check": ["FB_PAGE_TOKEN"], "ping_render": [], "probe_shopee": ["SHEET_ID", "GOOGLE_SA_JSON"], "probe_videos": ["SHEET_ID", "GOOGLE_SA_JSON"], "probe_posts": ["SHEET_ID", "GOOGLE_SA_JSON"]}
+         "fb_check": ["FB_PAGE_TOKEN"], "ping_render": [], "probe_shopee": ["SHEET_ID", "GOOGLE_SA_JSON"], "probe_videos": ["SHEET_ID", "GOOGLE_SA_JSON"], "probe_posts": ["SHEET_ID", "GOOGLE_SA_JSON"], "refresh_images": ["SHEET_ID", "GOOGLE_SA_JSON", "PIXABAY_API_KEY"]}
 
 
 def gha_error(title, msg):
@@ -694,7 +718,7 @@ def gha_error(title, msg):
 
 def main():
     which = sys.argv[1] if len(sys.argv) > 1 else "all"
-    names = ["check_videos", "stats", "affiliate", "comments", "draft_posts"] if which == "all" else [which]
+    names = ["refresh_images", "check_videos", "stats", "affiliate", "comments", "draft_posts"] if which == "all" else [which]
     failed = []
     for n in names:
         if n not in TASKS:
