@@ -660,8 +660,21 @@ def task_probe_videos():
     raise RuntimeError("PROBEV: " + " || ".join(out))
 
 
+def task_probe_posts():
+    """Kiểm tra link ảnh của bài viết Chờ đăng (chỉ đọc)."""
+    out = []
+    for p in load_posts():
+        if p["status"] == "Chờ đăng":
+            try:
+                r = requests.get(p["img"], timeout=40)
+                out.append(f"row{p['row']} -> HTTP {r.status_code} {r.headers.get('content-type')} {len(r.content)}B {r.text[:60] if r.status_code >= 400 else ''}")
+            except Exception as e:
+                out.append(f"row{p['row']} LOI {str(e)[:80]}")
+    raise RuntimeError("PROBEP: " + " || ".join(out))
+
+
 TASKS = {"check_videos": task_check_videos, "stats": task_stats, "affiliate": task_affiliate, "comments": task_comments, "report": task_report,
-         "draft_posts": task_draft_posts, "publish_posts": task_publish_posts, "fb_check": task_fb_check, "ping_render": task_ping_render, "probe_shopee": task_probe_shopee, "probe_videos": task_probe_videos}
+         "draft_posts": task_draft_posts, "publish_posts": task_publish_posts, "fb_check": task_fb_check, "ping_render": task_ping_render, "probe_shopee": task_probe_shopee, "probe_videos": task_probe_videos, "probe_posts": task_probe_posts}
 
 
 NEEDS = {"check_videos": ["SHEET_ID", "GOOGLE_SA_JSON"],
@@ -671,7 +684,7 @@ NEEDS = {"check_videos": ["SHEET_ID", "GOOGLE_SA_JSON"],
          "report": ["SHEET_ID", "GOOGLE_SA_JSON", "GEMINI_API_KEY"],
          "draft_posts": ["SHEET_ID", "GOOGLE_SA_JSON", "GEMINI_API_KEY"],
          "publish_posts": ["SHEET_ID", "GOOGLE_SA_JSON", "FB_PAGE_TOKEN"],
-         "fb_check": ["FB_PAGE_TOKEN"], "ping_render": [], "probe_shopee": ["SHEET_ID", "GOOGLE_SA_JSON"], "probe_videos": ["SHEET_ID", "GOOGLE_SA_JSON"]}
+         "fb_check": ["FB_PAGE_TOKEN"], "ping_render": [], "probe_shopee": ["SHEET_ID", "GOOGLE_SA_JSON"], "probe_videos": ["SHEET_ID", "GOOGLE_SA_JSON"], "probe_posts": ["SHEET_ID", "GOOGLE_SA_JSON"]}
 
 
 def gha_error(title, msg):
