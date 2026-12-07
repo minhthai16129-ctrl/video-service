@@ -292,12 +292,14 @@ def cleanup_old(days=None):
                 continue
             if t < cutoff and it.get("name", "").endswith(".mp4"):
                 old.append(it["name"])
+        deleted = 0
         for i in range(0, len(old), 50):
             req = urllib.request.Request(f"{SB_URL}/storage/v1/object/{BUCKET}", method="DELETE", headers=hdr,
                                          data=json.dumps({"prefixes": old[i:i + 50]}).encode())
-            urllib.request.urlopen(req, timeout=60).read()
-        print(f"cleanup: đã xóa {len(old)} video cũ hơn {days} ngày", flush=True)
-        return len(old)
+            res = json.loads(urllib.request.urlopen(req, timeout=60).read() or b"[]")
+            deleted += len(res) if isinstance(res, list) else 0
+        print(f"cleanup: cần xóa {len(old)}, Supabase xác nhận đã xóa {deleted} (video cũ hơn {days} ngày)", flush=True)
+        return deleted
     except Exception as e:
         print("cleanup lỗi:", str(e)[:200], flush=True)
         return 0
