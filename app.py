@@ -266,6 +266,46 @@ def upload(job_id, path):
     return f"{SB_URL}/storage/v1/object/public/{BUCKET}/{name}"
 
 
+KEEP_DAYS = int(os.environ.get("CLEANUP_DAYS", "14"))
+KEEP_MIN_FILES = 30  # luôn giữ tối thiểu số file mới nhất
+
+
+def cleanup_old(days=None):
+    """Xóa video cũ hơn `days` ngày trong bucket để không đầy kho miễn phí (1 GB). Video đã đăng thì bản gốc không còn cần."""
+    import datetime
+    if not (SB_URL and SB_KEY):
+        return 0
+    days = KEEP_DAYS if days is None else days
+    hdr = {"Authorization": f"Bearer {SB_KEY}", "apikey": SB_KEY, "Content-Type": "application/json"}
+    try:
+        req = urllib.request.Request(f"{SB_URL}/storage/v1/object/list/{BUCKET}", method="POST", headers=hdr,
+                                     data=json.dumps({"prefix": "", "limit": 1000, "offset": 0,
+                                                      "sortBy": {"column": "created_at", "order": "desc"}}).encode())
+        items = json.loads(urllib.request.urlopen(req, timeout=60).read())
+        cutoff = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=days)
+        old = []
+        for it in items[KEEP_MIN_FILES:]:
+            ts = it.get("created_at") or ""
+            try:
+                t = datetime.datetime.fromisoformat(ts.replace("Z", "+00:00"))
+            except ValueError:
+                continue
+            if t < cutoff and it.get("name", "").endswith(".mp4"):
+                old.append(it["name"])
+        for i in range(0, len(old), 50):
+            req = urllib.request.Request(f"{SB_URL}/storage/v1/object/{BUCKET}", method="DELETE", headers=hdr,
+                                         data=json.dumps({"prefixes": old[i:i + 50]}).encode())
+            urllib.request.urlopen(req, timeout=60).read()
+        print(f"cleanup: đã xóa {len(old)} video cũ hơn {days} ngày", flush=True)
+        return len(old)
+    except Exception as e:
+        print("cleanup lỗi:", str(e)[:200], flush=True)
+        return 0
+
+
+threading.Thread(target=cleanup_old, daemon=True).start()
+
+
 RENDER_LOCK = threading.Lock()
 
 
@@ -279,6 +319,7 @@ def work(job_id, title, script, keywords=None):
             path = render(job_id, title, script, keywords=keywords)
             JOBS[job_id] = {"status": "done", "url": upload(job_id, path)}
             print("job done", job_id, flush=True)
+            cleanup_old()
         except Exception as e:
             err = str(e)
             if hasattr(e, "stderr") and e.stderr:
