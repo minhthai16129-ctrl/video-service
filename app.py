@@ -251,10 +251,21 @@ def render(job_id, title, script, tts_fn=tts, keywords=None, fetch_fn=fetch_imag
     return out
 
 
-def upload(job_id, path):
+def make_landscape(src, dst):
+    """Bản ngang 16:9 (video dọc ở giữa, nền mờ hai bên) để YouTube xếp vào mục Video thay vì Shorts."""
+    fc = ("[0:v]split=2[a][b];[a]scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720,"
+          "boxblur=20:2,eq=brightness=-0.15[bg];[b]scale=-2:720[fg];[bg][fg]overlay=(W-w)/2:0[v]")
+    subprocess.run(["ffmpeg", "-y", "-threads", "1", "-i", src, "-filter_complex", fc, "-map", "[v]", "-map", "0:a",
+                    "-r", "15", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "32", "-threads", "1",
+                    "-x264-params", "rc-lookahead=0:sync-lookahead=0:bframes=0", "-pix_fmt", "yuv420p",
+                    "-c:a", "copy", "-movflags", "+faststart", dst], check=True, capture_output=True)
+    return dst
+
+
+def upload(job_id, path, suffix=""):
     if not (SB_URL and SB_KEY):
         return None
-    name = f"{job_id}.mp4"
+    name = f"{job_id}{suffix}.mp4"
     req = urllib.request.Request(f"{SB_URL}/storage/v1/object/{BUCKET}/{name}",
                                  data=open(path, "rb").read(), method="POST",
                                  headers={"Authorization": f"Bearer {SB_KEY}", "apikey": SB_KEY,
@@ -319,7 +330,12 @@ def work(job_id, title, script, keywords=None):
         try:
             print("job start", job_id, keywords, flush=True)
             path = render(job_id, title, script, keywords=keywords)
-            JOBS[job_id] = {"status": "done", "url": upload(job_id, path)}
+            res = {"status": "done", "url": upload(job_id, path)}
+            try:
+                res["url_h"] = upload(job_id, make_landscape(path, path.replace("v.mp4", "h.mp4")), "_h")
+            except Exception as e:
+                print("landscape lỗi:", str(e)[:200], flush=True)
+            JOBS[job_id] = res
             print("job done", job_id, flush=True)
             cleanup_old()
         except Exception as e:
