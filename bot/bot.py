@@ -57,23 +57,33 @@ def _headers():
     return {"Authorization": "Bearer " + _creds.token}
 
 
-def sheet_get(rng):
-    r = requests.get(f"{SHEETS}/{SHEET}/values/{urllib.parse.quote(rng)}", headers=_headers(), timeout=30)
+def _sheet_call(method, url, **kw):
+    """Gọi Google Sheets, tự chờ và thử lại khi bị giới hạn tốc độ (429) hoặc lỗi tạm thời (5xx)."""
+    for attempt in range(6):
+        r = requests.request(method, url, headers=_headers(), timeout=30, **kw)
+        if r.status_code in (429, 500, 502, 503) and attempt < 5:
+            wait = 20 * (attempt + 1)
+            print(f"sheets {r.status_code}: chờ {wait}s rồi thử lại", flush=True)
+            time.sleep(wait)
+            continue
+        r.raise_for_status()
+        return r
     r.raise_for_status()
+
+
+def sheet_get(rng):
+    r = _sheet_call("GET", f"{SHEETS}/{SHEET}/values/{urllib.parse.quote(rng)}")
     return r.json().get("values", [])
 
 
 def sheet_put(rng, values):
-    r = requests.put(f"{SHEETS}/{SHEET}/values/{urllib.parse.quote(rng)}", headers=_headers(),
-                     params={"valueInputOption": "RAW"}, json={"values": values}, timeout=30)
-    r.raise_for_status()
+    _sheet_call("PUT", f"{SHEETS}/{SHEET}/values/{urllib.parse.quote(rng)}",
+                params={"valueInputOption": "RAW"}, json={"values": values})
 
 
 def sheet_append(rng, values):
-    r = requests.post(f"{SHEETS}/{SHEET}/values/{urllib.parse.quote(rng)}:append", headers=_headers(),
-                      params={"valueInputOption": "RAW", "insertDataOption": "OVERWRITE"},
-                      json={"values": values}, timeout=30)
-    r.raise_for_status()
+    _sheet_call("POST", f"{SHEETS}/{SHEET}/values/{urllib.parse.quote(rng)}:append",
+                params={"valueInputOption": "RAW", "insertDataOption": "OVERWRITE"}, json={"values": values})
 
 
 def cell(row, i):
