@@ -497,7 +497,7 @@ def task_draft_posts():
     trends = fetch_text("https://trends.google.com/trending/rss?geo=VN")
     news = fetch_text("https://news.google.com/rss?hl=vi&gl=VN&ceid=VN:vi")
     hand = (sheet_get("'Xu huong'!B2") or [[""]])[0]
-    recent = "\n".join("- " + p["topic"] for p in posts[-15:]) or "(chưa có)"
+    recent = "\n".join("- " + t for t in ([p["topic"] for p in posts[-15:]] + [v["topic"] for v in load_videos()[-15:]])) or "(chưa có)"
     res = gemini_json(
         f"Hôm nay là {today}. Bạn quản lý một Fanpage tiếng Việt về mẹo hay, đời sống, mua sắm thông minh, tin thú vị. "
         "Mục tiêu: bài viết ngắn khiến nhiều người bình luận, thích và chia sẻ. Chọn MỘT chủ đề đang được quan tâm "
@@ -520,6 +520,20 @@ def task_draft_posts():
     sheet_append(f"'{POST_TAB}'!A:H", [[now().strftime("%d/%m/%Y %H:%M"), res.get("topic", ""), text, kw,
                                         pixabay_photo(kw), "Chờ duyệt", "", ""]])
     print("draft_posts: đã soạn 1 bài nháp (Chờ duyệt)")
+
+
+def task_recent_topics():
+    """Ghi các chủ đề video/bài đã làm gần đây vào Xu huong!B4 để Make A (Gemini) tránh lặp chủ đề."""
+    vids = [v["topic"].strip() for v in load_videos() if v["topic"].strip()][-25:]
+    posts = [p["topic"].strip() for p in load_posts() if p["topic"].strip()][-10:]
+    seen, items = set(), []
+    for t in reversed(vids + posts):
+        k = t.lower()
+        if k not in seen:
+            seen.add(k)
+            items.append(t)
+    sheet_put("'Xu huong'!A4:B4", [["Chủ đề đã làm gần đây (bot tự cập nhật, Make A đọc để không lặp)", "; ".join(items[:30])]])
+    print(f"recent_topics: đã ghi {len(items[:30])} chủ đề")
 
 
 def in_peak():
@@ -707,11 +721,11 @@ def task_refresh_images():
     print(f"refresh_images: đã làm mới ảnh cho {n} bài")
 
 
-TASKS = {"check_videos": task_check_videos, "stats": task_stats, "affiliate": task_affiliate, "comments": task_comments, "report": task_report,
+TASKS = {"recent_topics": task_recent_topics, "check_videos": task_check_videos, "stats": task_stats, "affiliate": task_affiliate, "comments": task_comments, "report": task_report,
          "draft_posts": task_draft_posts, "publish_posts": task_publish_posts, "fb_check": task_fb_check, "ping_render": task_ping_render, "probe_shopee": task_probe_shopee, "probe_videos": task_probe_videos, "probe_posts": task_probe_posts, "refresh_images": task_refresh_images}
 
 
-NEEDS = {"check_videos": ["SHEET_ID", "GOOGLE_SA_JSON"],
+NEEDS = {"recent_topics": ["SHEET_ID", "GOOGLE_SA_JSON"], "check_videos": ["SHEET_ID", "GOOGLE_SA_JSON"],
          "stats": ["SHEET_ID", "GOOGLE_SA_JSON", "YOUTUBE_API_KEY"],
          "affiliate": ["SHEET_ID", "GOOGLE_SA_JSON", "GEMINI_API_KEY"],
          "comments": ["SHEET_ID", "GOOGLE_SA_JSON", "YOUTUBE_API_KEY", "GEMINI_API_KEY"],
@@ -728,7 +742,7 @@ def gha_error(title, msg):
 
 def main():
     which = sys.argv[1] if len(sys.argv) > 1 else "all"
-    names = ["refresh_images", "check_videos", "stats", "affiliate", "comments", "draft_posts"] if which == "all" else [which]
+    names = ["refresh_images", "recent_topics", "check_videos", "stats", "affiliate", "comments", "draft_posts"] if which == "all" else [which]
     failed = []
     for n in names:
         if n not in TASKS:
