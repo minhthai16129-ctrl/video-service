@@ -1,0 +1,11 @@
+<!doctype html><html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Đã kết nối TikTok - Sản Phẩm Tốt</title></head><body style="font-family:system-ui;max-width:720px;margin:40px auto;padding:0 16px;line-height:1.6">
+<h1 id="t">Đang xử lý…</h1>
+<p id="m"></p>
+<pre id="c" style="white-space:pre-wrap;word-break:break-all;background:#f4f4f4;padding:12px;border-radius:8px;display:none"></pre>
+<p><a href="./">Về trang chủ</a></p>
+<script>
+var p=new URLSearchParams(location.search);
+var code=p.get("code"),err=p.get("error");
+if(code){document.getElementById("t").textContent="Đã cấp quyền thành công";document.getElementById("m").textContent="Mã cấp quyền (chỉ dùng một lần, hết hạn nhanh). Chủ kênh sao chép mã này để hoàn tất kết nối:";var c=document.getElementById("c");c.style.display="block";c.textContent=code;}
+else{document.getElementById("t").textContent=err?"Chưa cấp quyền":"Trang xác nhận kết nối";document.getElementById("m").textContent=err?("Lỗi: "+(p.get("error_description")||err)):"Trang này nhận kết quả sau khi bạn cấp quyền cho ứng dụng trên TikTok.";}
+</script></body></html>

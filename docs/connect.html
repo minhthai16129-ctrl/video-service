@@ -1,0 +1,11 @@
+<!doctype html><html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Kết nối TikTok - Sản Phẩm Tốt</title></head><body style="font-family:system-ui;max-width:720px;margin:40px auto;padding:0 16px;line-height:1.6">
+<h1>Kết nối tài khoản TikTok</h1>
+<p>Trang này dành cho chủ kênh @sanphamtotz cấp quyền để công cụ đăng video lên tài khoản của chính mình. Công cụ cần các quyền: đọc thông tin cơ bản (<code>user.info.basic</code>), tải video lên (<code>video.upload</code>) và đăng video (<code>video.publish</code>). Bạn có thể thu hồi quyền bất cứ lúc nào trong Cài đặt TikTok.</p>
+<p><a id="go" href="#" style="display:inline-block;padding:12px 20px;background:#111;color:#fff;border-radius:8px;text-decoration:none">Kết nối với TikTok</a></p>
+<p><a href="terms.html">Điều khoản dịch vụ</a> · <a href="privacy.html">Chính sách quyền riêng tư</a></p>
+<script>
+var redirect="https://minhthai16129-ctrl.github.io/video-service/callback.html";
+var state=Math.random().toString(36).slice(2);
+try{sessionStorage.setItem("tt_state",state)}catch(e){}
+document.getElementById("go").href="https://www.tiktok.com/v2/auth/authorize/?client_key=awuhksmtfy0ucfxo&scope="+encodeURIComponent("user.info.basic,video.upload,video.publish")+"&response_type=code&redirect_uri="+encodeURIComponent(redirect)+"&state="+state;
+</script></body></html>
