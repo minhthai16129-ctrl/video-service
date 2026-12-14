@@ -714,7 +714,8 @@ def task_tiktok_publish():
     src, dst = f"{tmp}/in.mp4", f"{tmp}/out.mp4"
     open(src, "wb").write(requests.get(cell(r, 6), timeout=120).content)
     # TikTok yêu cầu tối thiểu ~23 khung hình/giây; video gốc 15 fps nên nhân khung lên 30 fps trước khi gửi
-    subprocess.run(["ffmpeg", "-y", "-i", src, "-r", "30", "-c:v", "libx264", "-preset", "veryfast", "-crf", "28",
+    import imageio_ffmpeg
+    subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(), "-y", "-i", src, "-r", "30", "-c:v", "libx264", "-preset", "veryfast", "-crf", "28",
                     "-pix_fmt", "yuv420p", "-c:a", "copy", "-movflags", "+faststart", dst], check=True, capture_output=True)
     vid = open(dst, "rb").read()
     size = len(vid)
