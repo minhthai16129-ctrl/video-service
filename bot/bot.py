@@ -556,6 +556,19 @@ def moderate(kind, title, body):
         return False, f"kiểm duyệt lỗi: {str(e)[:100]}"
 
 
+def incomplete(script, desc):
+    """Kịch bản bị cụt (Gemini hết lượt ra) hoặc thiếu mô tả -> không được tự duyệt."""
+    sc = (script or "").strip()
+    d = (desc or "").split("🛒")[0].strip()
+    if len(sc) < 250:
+        return "kịch bản quá ngắn"
+    if sc[-1] not in ".?!…\"”)":
+        return "kịch bản bị cụt giữa chừng"
+    if len(d) < 20:
+        return "thiếu mô tả"
+    return ""
+
+
 def task_auto_approve():
     if not AUTO_APPROVE:
         print("auto_approve: đang tắt (AUTO_APPROVE=0), duyệt tay")
@@ -577,10 +590,13 @@ def task_auto_approve():
                 continue
         except requests.RequestException:
             continue
-        ok, why = moderate("video ngắn", v["title"], v["desc"])
-        if ok:
-            sc = sheet_get(f"'Noi dung'!E{v['row']}")
-            ok, why = moderate("kịch bản giọng đọc của video", v["title"], sc[0][0] if sc and sc[0] else "")
+        sc = sheet_get(f"'Noi dung'!E{v['row']}")
+        script = sc[0][0] if sc and sc[0] else ""
+        bad = incomplete(script, v["desc"])
+        if bad:
+            ok, why = False, bad
+        else:
+            ok, why = moderate("kịch bản giọng đọc của video", v["title"], script + "\n\nMô tả: " + v["desc"])
         if ok:
             sheet_put(f"'Noi dung'!I{v['row']}", [["Chờ đăng"]])
             sheet_put(f"'Noi dung'!K{v['row']}", [["Bot tự duyệt " + now().strftime("%d/%m %H:%M")]])
@@ -604,7 +620,10 @@ def task_auto_approve():
                     continue  # ảnh hết hạn, refresh_images sẽ làm mới ở lần sau
             except requests.RequestException:
                 continue
-        ok, why = moderate("bài viết Facebook", p["topic"], p["text"])
+        if len(p["text"].split("🛒")[0].strip()) < 120:
+            ok, why = False, "bài quá ngắn hoặc bị cụt"
+        else:
+            ok, why = moderate("bài viết Facebook", p["topic"], p["text"])
         if ok:
             sheet_put(f"'{POST_TAB}'!F{p['row']}", [["Chờ đăng"]])
             ok_p += 1
