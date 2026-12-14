@@ -634,6 +634,106 @@ def task_auto_approve():
     print(f"auto_approve: duyệt {ok_v} video, {ok_p} bài; giữ lại {held} để xem tay")
 
 
+# ---------------------------------------------------------------- TikTok (Content Posting API)
+TT_KEY = os.environ.get("TIKTOK_CLIENT_KEY", "")
+TT_SECRET = os.environ.get("TIKTOK_CLIENT_SECRET", "")
+TT_REDIRECT = "https://minhthai16129-ctrl.github.io/video-service/callback.html"
+TT_TAB = "TikTok"
+TT_API = "https://open.tiktokapis.com"
+
+
+def _tt_ensure_tab():
+    r = _sheet_call("GET", f"{SHEETS}/{SHEET}", params={"fields": "sheets.properties.title"})
+    if TT_TAB not in [x["properties"]["title"] for x in r.json().get("sheets", [])]:
+        _sheet_call("POST", f"{SHEETS}/{SHEET}:batchUpdate", json={"requests": [{"addSheet": {"properties": {"title": TT_TAB}}}]})
+
+
+def _tt_save(d):
+    _tt_ensure_tab()
+    exp = int(time.time()) + int(d.get("expires_in", 86400))
+    rows = [["access_token", d["access_token"]], ["refresh_token", d.get("refresh_token", "")],
+            ["expires_at", exp], ["open_id", d.get("open_id", "")], ["scope", d.get("scope", "")],
+            ["cập nhật", now().strftime("%d/%m/%Y %H:%M")]]
+    sheet_put(f"'{TT_TAB}'!A1:B6", rows)
+
+
+def _tt_token_call(data):
+    r = requests.post(f"{TT_API}/v2/oauth/token/", data={**data, "client_key": TT_KEY, "client_secret": TT_SECRET},
+                      headers={"Content-Type": "application/x-www-form-urlencoded"}, timeout=30)
+    d = r.json()
+    if "access_token" not in d:
+        raise RuntimeError(f"TikTok token lỗi: {d.get('error')} {d.get('error_description', '')}"[:300])
+    return d
+
+
+def task_tiktok_auth():
+    code = os.environ.get("TIKTOK_CODE", "").strip()
+    if not code:
+        raise RuntimeError("thiếu mã cấp quyền (nhập vào ô 'code' khi chạy tác vụ)")
+    d = _tt_token_call({"code": code, "grant_type": "authorization_code", "redirect_uri": TT_REDIRECT})
+    _tt_save(d)
+    print(f"tiktok_auth: đã lưu token cho open_id {d.get('open_id', '')[:6]}…, quyền: {d.get('scope')}")
+
+
+def tt_access_token():
+    rows = {r[0]: (r[1] if len(r) > 1 else "") for r in sheet_get(f"'{TT_TAB}'!A1:B6") if r}
+    if not rows.get("refresh_token"):
+        raise RuntimeError("chưa kết nối TikTok (chạy tiktok_auth trước)")
+    if int(rows.get("expires_at") or 0) - time.time() < 600:
+        d = _tt_token_call({"grant_type": "refresh_token", "refresh_token": rows["refresh_token"]})
+        _tt_save(d)
+        return d["access_token"]
+    return rows["access_token"]
+
+
+def task_tiktok_publish():
+    """Đăng lên TikTok các video đã được Make B đăng (Đã đăng) mà chưa gửi TikTok (cột N trống). Mỗi lần 1 video."""
+    tok = tt_access_token()
+    hdr = {"Authorization": f"Bearer {tok}", "Content-Type": "application/json; charset=UTF-8"}
+    rows = sheet_get("'Noi dung'!A2:N300")
+    cand = None
+    for i, r in enumerate(rows):
+        if cell(r, 8) == "Đã đăng" and not cell(r, 13) and cell(r, 6).startswith("http") and cell(r, 3):
+            age = age_minutes(cell(r, 0))
+            if age is not None and age < 72 * 60:
+                cand = (i + 2, r)
+                break
+    if not cand:
+        print("tiktok_publish: không có video mới cần gửi TikTok")
+        return
+    row, r = cand
+    sheet_put("'Noi dung'!N1", [["TikTok"]])
+    info = requests.post(f"{TT_API}/v2/post/publish/creator_info/query/", headers=hdr, timeout=30).json()
+    opts = (info.get("data") or {}).get("privacy_level_options") or ["SELF_ONLY"]
+    privacy = "PUBLIC_TO_EVERYONE" if "PUBLIC_TO_EVERYONE" in opts else ("SELF_ONLY" if "SELF_ONLY" in opts else opts[0])
+    tags = " ".join(re.findall(r"#\w+", cell(r, 5).split("🛒")[0])[:5])
+    title = (cell(r, 3)[:120] + " " + tags).strip()[:2000]
+    vid = requests.get(cell(r, 6), timeout=120).content
+    size = len(vid)
+    body = {"post_info": {"title": title, "privacy_level": privacy, "disable_comment": False, "is_aigc": True},
+            "source_info": {"source": "FILE_UPLOAD", "video_size": size, "chunk_size": size, "total_chunk_count": 1}}
+    d = requests.post(f"{TT_API}/v2/post/publish/video/init/", headers=hdr, json=body, timeout=60).json()
+    if (d.get("error") or {}).get("code") not in ("ok", None, ""):
+        sheet_put(f"'Noi dung'!N{row}", [["Lỗi TikTok: " + str(d.get("error"))[:200]]])
+        raise RuntimeError("TikTok init lỗi: " + str(d.get("error"))[:200])
+    pid, up = d["data"]["publish_id"], d["data"]["upload_url"]
+    u = requests.put(up, data=vid, timeout=300, headers={"Content-Type": "video/mp4", "Content-Length": str(size),
+                                                       "Content-Range": f"bytes 0-{size - 1}/{size}"})
+    if u.status_code >= 300:
+        sheet_put(f"'Noi dung'!N{row}", [[f"Lỗi tải lên TikTok {u.status_code}"]])
+        raise RuntimeError(f"TikTok upload {u.status_code}: {u.text[:150]}")
+    st = ""
+    for _ in range(12):
+        time.sleep(10)
+        sd = requests.post(f"{TT_API}/v2/post/publish/status/fetch/", headers=hdr, json={"publish_id": pid}, timeout=30).json()
+        st = (sd.get("data") or {}).get("status", "")
+        if st in ("PUBLISH_COMPLETE", "FAILED", "SEND_TO_USER_INBOX"):
+            break
+    why = (sd.get("data") or {}).get("fail_reason", "")
+    sheet_put(f"'Noi dung'!N{row}", [[f"{st or 'ĐÃ GỬI'} ({privacy}) {pid} {now().strftime('%d/%m %H:%M')} {why}".strip()]])
+    print(f"tiktok_publish: hàng {row} -> {st or 'đã gửi'} ({privacy})")
+
+
 def in_peak():
     t = now().hour * 60 + now().minute
     return any(a <= t <= b for a, b in PEAK)
@@ -819,11 +919,11 @@ def task_refresh_images():
     print(f"refresh_images: đã làm mới ảnh cho {n} bài")
 
 
-TASKS = {"auto_approve": task_auto_approve, "recent_topics": task_recent_topics, "check_videos": task_check_videos, "stats": task_stats, "affiliate": task_affiliate, "comments": task_comments, "report": task_report,
+TASKS = {"tiktok_auth": task_tiktok_auth, "tiktok_publish": task_tiktok_publish, "auto_approve": task_auto_approve, "recent_topics": task_recent_topics, "check_videos": task_check_videos, "stats": task_stats, "affiliate": task_affiliate, "comments": task_comments, "report": task_report,
          "draft_posts": task_draft_posts, "publish_posts": task_publish_posts, "fb_check": task_fb_check, "ping_render": task_ping_render, "probe_shopee": task_probe_shopee, "probe_videos": task_probe_videos, "probe_posts": task_probe_posts, "refresh_images": task_refresh_images}
 
 
-NEEDS = {"auto_approve": ["SHEET_ID", "GOOGLE_SA_JSON", "GEMINI_API_KEY"], "recent_topics": ["SHEET_ID", "GOOGLE_SA_JSON"], "check_videos": ["SHEET_ID", "GOOGLE_SA_JSON"],
+NEEDS = {"tiktok_auth": ["SHEET_ID", "GOOGLE_SA_JSON", "TIKTOK_CLIENT_KEY", "TIKTOK_CLIENT_SECRET"], "tiktok_publish": ["SHEET_ID", "GOOGLE_SA_JSON", "TIKTOK_CLIENT_KEY", "TIKTOK_CLIENT_SECRET"], "auto_approve": ["SHEET_ID", "GOOGLE_SA_JSON", "GEMINI_API_KEY"], "recent_topics": ["SHEET_ID", "GOOGLE_SA_JSON"], "check_videos": ["SHEET_ID", "GOOGLE_SA_JSON"],
          "stats": ["SHEET_ID", "GOOGLE_SA_JSON", "YOUTUBE_API_KEY"],
          "affiliate": ["SHEET_ID", "GOOGLE_SA_JSON", "GEMINI_API_KEY"],
          "comments": ["SHEET_ID", "GOOGLE_SA_JSON", "YOUTUBE_API_KEY", "GEMINI_API_KEY"],
@@ -840,7 +940,7 @@ def gha_error(title, msg):
 
 def main():
     which = sys.argv[1] if len(sys.argv) > 1 else "all"
-    names = ["refresh_images", "recent_topics", "check_videos", "stats", "affiliate", "comments", "draft_posts", "auto_approve"] if which == "all" else [which]
+    names = ["refresh_images", "recent_topics", "check_videos", "stats", "affiliate", "comments", "draft_posts", "auto_approve", "tiktok_publish"] if which == "all" else [which]
     failed = []
     for n in names:
         if n not in TASKS:
@@ -850,6 +950,9 @@ def main():
         missing = [k for k in NEEDS.get(n, []) if not os.environ.get(k)]
         if n == "publish_posts" and missing == ["FB_PAGE_TOKEN"]:
             print("publish_posts: chưa có FB_PAGE_TOKEN, bỏ qua (bài đăng tay)")
+            continue
+        if n == "tiktok_publish" and missing:
+            print("tiktok_publish: chưa cấu hình TikTok, bỏ qua")
             continue
         if missing:
             gha_error(f"Thiếu secret cho {n}", "Chưa có: " + ", ".join(missing))

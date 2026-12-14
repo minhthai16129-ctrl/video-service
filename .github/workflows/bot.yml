@@ -11,6 +11,9 @@ on:
       task:
         description: "stats | affiliate | comments | report | draft_posts | publish_posts | all"
         default: "all"
+      code:
+        description: "Mã cấp quyền TikTok (chỉ dùng với task tiktok_auth)"
+        default: ""
 
 concurrency:
   group: kenh-bot
@@ -38,6 +41,9 @@ jobs:
           SHOPEE_SECRET: ${{ secrets.SHOPEE_SECRET }}
           FB_PAGE_TOKEN: ${{ secrets.FB_PAGE_TOKEN }}
           PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
+          TIKTOK_CLIENT_KEY: ${{ secrets.TIKTOK_CLIENT_KEY }}
+          TIKTOK_CLIENT_SECRET: ${{ secrets.TIKTOK_CLIENT_SECRET }}
+          TIKTOK_CODE: ${{ github.event.inputs.code }}
           FORCE_PUBLISH: ${{ github.event_name == 'workflow_dispatch' && '1' || '0' }}
           TASK: ${{ github.event.inputs.task || (github.event.schedule == '0 1 * * 1' && 'report' || (github.event.schedule == '40 5 * * *' || github.event.schedule == '40 13 * * *') && 'publish_posts' || 'all') }}
         run: python bot/bot.py "$TASK"
