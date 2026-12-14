@@ -536,6 +536,85 @@ def task_recent_topics():
     print(f"recent_topics: đã ghi {len(items[:30])} chủ đề")
 
 
+AUTO_APPROVE = os.environ.get("AUTO_APPROVE", "1") == "1"  # mặc định BẬT: tự duyệt nội dung an toàn (đặt AUTO_APPROVE=0 để quay lại duyệt tay)
+AUTO_MAX = 2  # số video và số bài tối đa tự duyệt mỗi lần chạy, để không dồn cục
+
+
+def moderate(kind, title, body):
+    """Nhờ Gemini kiểm tra an toàn trước khi tự duyệt. Lỗi hoặc không chắc chắn -> không duyệt (để xem tay)."""
+    try:
+        res = gemini_json(
+            f"Bạn kiểm duyệt nội dung ({kind}) tiếng Việt cho một kênh đa nền tảng (YouTube, Facebook, TikTok) trước khi đăng tự động. "
+            "Nội dung KHÔNG được vi phạm nguyên tắc cộng đồng hay làm kênh rủi ro. Chỉ trả ok=true khi chắc chắn an toàn. "
+            "Trả ok=false nếu có: chính trị nhạy cảm, tôn giáo, tai nạn hoặc án mạng chi tiết, tin đồn hoặc scandal hay buộc tội người thật, "
+            "thông tin y tế hoặc đầu tư có nguy cơ, hứa hẹn kiếm tiền, 18+, bạo lực, chửi bới hoặc thù ghét, số liệu hoặc trích dẫn có vẻ bịa, "
+            "ngôn từ giật gân sai sự thật, tin hết hạn không còn đúng. Link tiếp thị kèm ghi chú quảng cáo là chấp nhận được.\n\n"
+            f"Tiêu đề: {title}\nNội dung:\n{body[:2500]}\n\n"
+            'Trả về JSON: {"ok": true hoặc false, "reason": "lý do ngắn bằng tiếng Việt"}')
+        return bool(res.get("ok")) and res.get("ok") is True, str(res.get("reason", ""))[:200]
+    except Exception as e:
+        return False, f"kiểm duyệt lỗi: {str(e)[:100]}"
+
+
+def task_auto_approve():
+    if not AUTO_APPROVE:
+        print("auto_approve: đang tắt (AUTO_APPROVE=0), duyệt tay")
+        return
+    ok_v = ok_p = held = 0
+    for v in load_videos():
+        if ok_v >= AUTO_MAX:
+            break
+        if v["status"] != "Chờ duyệt" or not v["link"].startswith("http"):
+            continue
+        age = age_minutes(v["stt"])
+        if age is None or age < 20:
+            continue  # video có thể còn đang được tạo
+        if AFFILIATE_INLINE and not v["mark"].startswith(AFF_MARK):
+            continue  # chờ bước chèn link xong
+        try:
+            r = requests.head(v["link"], timeout=20, allow_redirects=True)
+            if r.status_code >= 400:
+                continue
+        except requests.RequestException:
+            continue
+        ok, why = moderate("video ngắn", v["title"], v["desc"])
+        if ok:
+            sc = sheet_get(f"'Noi dung'!E{v['row']}")
+            ok, why = moderate("kịch bản giọng đọc của video", v["title"], sc[0][0] if sc and sc[0] else "")
+        if ok:
+            sheet_put(f"'Noi dung'!I{v['row']}", [["Chờ đăng"]])
+            sheet_put(f"'Noi dung'!K{v['row']}", [["Bot tự duyệt " + now().strftime("%d/%m %H:%M")]])
+            ok_v += 1
+        else:
+            sheet_put(f"'Noi dung'!I{v['row']}", [["Cần xem tay"]])
+            sheet_put(f"'Noi dung'!K{v['row']}", [["Bot không tự duyệt: " + why]])
+            held += 1
+    for p in load_posts():
+        if ok_p >= AUTO_MAX:
+            break
+        if p["status"] != "Chờ duyệt":
+            continue
+        raw = sheet_get(f"'{POST_TAB}'!H{p['row']}")
+        mark = raw[0][0] if raw and raw[0] else ""
+        if AFFILIATE_INLINE and not mark.startswith(AFF_MARK):
+            continue
+        if p["img"].startswith("http"):
+            try:
+                if requests.head(p["img"], timeout=20, allow_redirects=True).status_code >= 400:
+                    continue  # ảnh hết hạn, refresh_images sẽ làm mới ở lần sau
+            except requests.RequestException:
+                continue
+        ok, why = moderate("bài viết Facebook", p["topic"], p["text"])
+        if ok:
+            sheet_put(f"'{POST_TAB}'!F{p['row']}", [["Chờ đăng"]])
+            ok_p += 1
+        else:
+            sheet_put(f"'{POST_TAB}'!F{p['row']}", [["Cần xem tay"]])
+            sheet_put(f"'{POST_TAB}'!H{p['row']}", [[(mark + " | " if mark else "") + "Bot không tự duyệt: " + why]])
+            held += 1
+    print(f"auto_approve: duyệt {ok_v} video, {ok_p} bài; giữ lại {held} để xem tay")
+
+
 def in_peak():
     t = now().hour * 60 + now().minute
     return any(a <= t <= b for a, b in PEAK)
@@ -721,11 +800,11 @@ def task_refresh_images():
     print(f"refresh_images: đã làm mới ảnh cho {n} bài")
 
 
-TASKS = {"recent_topics": task_recent_topics, "check_videos": task_check_videos, "stats": task_stats, "affiliate": task_affiliate, "comments": task_comments, "report": task_report,
+TASKS = {"auto_approve": task_auto_approve, "recent_topics": task_recent_topics, "check_videos": task_check_videos, "stats": task_stats, "affiliate": task_affiliate, "comments": task_comments, "report": task_report,
          "draft_posts": task_draft_posts, "publish_posts": task_publish_posts, "fb_check": task_fb_check, "ping_render": task_ping_render, "probe_shopee": task_probe_shopee, "probe_videos": task_probe_videos, "probe_posts": task_probe_posts, "refresh_images": task_refresh_images}
 
 
-NEEDS = {"recent_topics": ["SHEET_ID", "GOOGLE_SA_JSON"], "check_videos": ["SHEET_ID", "GOOGLE_SA_JSON"],
+NEEDS = {"auto_approve": ["SHEET_ID", "GOOGLE_SA_JSON", "GEMINI_API_KEY"], "recent_topics": ["SHEET_ID", "GOOGLE_SA_JSON"], "check_videos": ["SHEET_ID", "GOOGLE_SA_JSON"],
          "stats": ["SHEET_ID", "GOOGLE_SA_JSON", "YOUTUBE_API_KEY"],
          "affiliate": ["SHEET_ID", "GOOGLE_SA_JSON", "GEMINI_API_KEY"],
          "comments": ["SHEET_ID", "GOOGLE_SA_JSON", "YOUTUBE_API_KEY", "GEMINI_API_KEY"],
@@ -742,7 +821,7 @@ def gha_error(title, msg):
 
 def main():
     which = sys.argv[1] if len(sys.argv) > 1 else "all"
-    names = ["refresh_images", "recent_topics", "check_videos", "stats", "affiliate", "comments", "draft_posts"] if which == "all" else [which]
+    names = ["refresh_images", "recent_topics", "check_videos", "stats", "affiliate", "comments", "draft_posts", "auto_approve"] if which == "all" else [which]
     failed = []
     for n in names:
         if n not in TASKS:

@@ -3,6 +3,8 @@ name: Bot quản lý kênh
 on:
   schedule:
     - cron: "15 */6 * * *"   # mỗi 6 giờ: thống kê, link tiếp thị, gợi ý trả lời bình luận
+    - cron: "45 3 * * *"     # 10:45 VN: tự duyệt kịp khung đăng 11:30
+    - cron: "30 14 * * *"    # 21:30 VN: tự duyệt bổ sung cho khung đăng tối
     - cron: "0 1 * * 1"      # thứ Hai 08:00 giờ Việt Nam: báo cáo tuần
   workflow_dispatch:
     inputs:
