@@ -708,7 +708,15 @@ def task_tiktok_publish():
     privacy = "PUBLIC_TO_EVERYONE" if "PUBLIC_TO_EVERYONE" in opts else ("SELF_ONLY" if "SELF_ONLY" in opts else opts[0])
     tags = " ".join(re.findall(r"#\w+", cell(r, 5).split("🛒")[0])[:5])
     title = (cell(r, 3)[:120] + " " + tags).strip()[:2000]
-    vid = requests.get(cell(r, 6), timeout=120).content
+    import subprocess
+    import tempfile
+    tmp = tempfile.mkdtemp()
+    src, dst = f"{tmp}/in.mp4", f"{tmp}/out.mp4"
+    open(src, "wb").write(requests.get(cell(r, 6), timeout=120).content)
+    # TikTok yêu cầu tối thiểu ~23 khung hình/giây; video gốc 15 fps nên nhân khung lên 30 fps trước khi gửi
+    subprocess.run(["ffmpeg", "-y", "-i", src, "-r", "30", "-c:v", "libx264", "-preset", "veryfast", "-crf", "28",
+                    "-pix_fmt", "yuv420p", "-c:a", "copy", "-movflags", "+faststart", dst], check=True, capture_output=True)
+    vid = open(dst, "rb").read()
     size = len(vid)
     body = {"post_info": {"title": title, "privacy_level": privacy, "disable_comment": False, "is_aigc": True},
             "source_info": {"source": "FILE_UPLOAD", "video_size": size, "chunk_size": size, "total_chunk_count": 1}}
