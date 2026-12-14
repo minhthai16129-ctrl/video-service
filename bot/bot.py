@@ -728,6 +728,8 @@ def task_tiktok_publish():
         privacy = "NHÁP"
         d = requests.post(f"{TT_API}/v2/post/publish/inbox/video/init/", headers=hdr, timeout=60,
                           json={"source_info": body["source_info"]}).json()
+    if (d.get("error") or {}).get("code") in ("access_token_invalid", "scope_not_authorized"):
+        raise RuntimeError("token TikTok không còn hợp lệ: cần kết nối lại và chạy tiktok_auth với mã mới")
     if (d.get("error") or {}).get("code") not in ("ok", None, ""):
         sheet_put(f"'Noi dung'!N{row}", [["Lỗi TikTok: " + str(d.get("error"))[:200]]])
         raise RuntimeError("TikTok init lỗi: " + str(d.get("error"))[:200])
