@@ -713,6 +713,12 @@ def task_tiktok_publish():
     body = {"post_info": {"title": title, "privacy_level": privacy, "disable_comment": False, "is_aigc": True},
             "source_info": {"source": "FILE_UPLOAD", "video_size": size, "chunk_size": size, "total_chunk_count": 1}}
     d = requests.post(f"{TT_API}/v2/post/publish/video/init/", headers=hdr, json=body, timeout=60).json()
+    if (d.get("error") or {}).get("code") == "unaudited_client_can_only_post_to_private_accounts":
+        # ứng dụng chưa được TikTok duyệt: gửi vào hộp thư nháp của tài khoản (người dùng bấm đăng trong app TikTok)
+        print("tiktok_publish: chưa được duyệt đăng trực tiếp, gửi bản nháp vào hộp thư TikTok", flush=True)
+        privacy = "NHÁP"
+        d = requests.post(f"{TT_API}/v2/post/publish/inbox/video/init/", headers=hdr, timeout=60,
+                          json={"source_info": body["source_info"]}).json()
     if (d.get("error") or {}).get("code") not in ("ok", None, ""):
         sheet_put(f"'Noi dung'!N{row}", [["Lỗi TikTok: " + str(d.get("error"))[:200]]])
         raise RuntimeError("TikTok init lỗi: " + str(d.get("error"))[:200])
