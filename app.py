@@ -331,10 +331,11 @@ def work(job_id, title, script, keywords=None):
             print("job start", job_id, keywords, flush=True)
             path = render(job_id, title, script, keywords=keywords)
             res = {"status": "done", "url": upload(job_id, path)}
-            try:
-                res["url_h"] = upload(job_id, make_landscape(path, path.replace("v.mp4", "h.mp4")), "_h")
-            except Exception as e:
-                print("landscape lỗi:", str(e)[:200], flush=True)
+            if os.environ.get("MAKE_LANDSCAPE", "0") == "1":
+                try:
+                    res["url_h"] = upload(job_id, make_landscape(path, path.replace("v.mp4", "h.mp4")), "_h")
+                except Exception as e:
+                    print("landscape lỗi:", str(e)[:200], flush=True)
             JOBS[job_id] = res
             print("job done", job_id, flush=True)
             cleanup_old()
